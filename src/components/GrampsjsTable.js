@@ -28,6 +28,10 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
           font-weight: 300;
         }
 
+        .table-container {
+          overflow-x: auto;
+        }
+
         thead {
           display: none;
         }
@@ -77,6 +81,7 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
         }
 
         table.wide thead th {
+          position: relative;
           text-align: left;
           padding: 20px 20px;
           font-size: 14px;
@@ -84,6 +89,7 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
           font-weight: 400;
           vertical-align: middle;
           white-space: nowrap;
+          max-width: 66vw;
         }
 
         table.wide tbody tr {
@@ -101,6 +107,31 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
           padding: 14px 20px;
           border: none;
           font-size: 15px;
+          max-width: 66vw;
+        }
+
+        .column-resizer {
+          position: absolute;
+          top: 0;
+          right: -5px;
+          width: 10px;
+          height: 100%;
+          cursor: col-resize;
+          touch-action: none;
+          z-index: 1;
+        }
+
+        .column-resizer::after {
+          content: '';
+          position: absolute;
+          top: 25%;
+          bottom: 25%;
+          left: 4px;
+          border-left: 1px solid var(--grampsjs-body-font-color-20);
+        }
+
+        .column-resizer:hover::after {
+          border-left-color: var(--grampsjs-body-font-color-50);
         }
 
         tbody td > .cell-content {
@@ -211,6 +242,7 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
   static get properties() {
     return {
       columns: {type: Array},
+      columnWidths: {type: Object},
       data: {type: Array},
       narrow: {type: Boolean},
       naturalWidth: {type: Boolean},
@@ -232,6 +264,7 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
   constructor() {
     super()
     this.columns = []
+    this.columnWidths = {}
     this.data = []
     this.loading = false
     this.narrow = false
@@ -276,6 +309,18 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
             ? 'width: auto;'
             : 'width: 100%;'}"
         >
+          ${this._isWide
+            ? html`<colgroup>
+                ${this.selectable ? html`<col style="width:48px" />` : ''}
+                ${this.columns.map(
+                  column => html`<col
+                    style="${this.columnWidths?.[column.key]
+                      ? `width:${this.columnWidths[column.key]}px`
+                      : ''}"
+                  />`
+                )}
+              </colgroup>`
+            : ''}
           <thead>
             <tr>
               ${this.selectable && this._isWide
@@ -294,6 +339,18 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
                 (column, columnIndex) => html`<th>
                   ${this._colLabel(column.name)}
                   ${this.sortable ? this._renderSortBtn(columnIndex) : ''}
+                  <span
+                    class="column-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="${this._('Resize column')}"
+                    @pointerdown="${event =>
+                      this._handleColumnResizeStart(
+                        event,
+                        column.key,
+                        columnIndex
+                      )}"
+                  ></span>
                 </th>`
               )}
             </tr>
@@ -537,6 +594,63 @@ export class GrampsjsTable extends GrampsjsAppStateMixin(LitElement) {
   disconnectedCallback() {
     super.disconnectedCallback()
     this._resizeObserver?.disconnect()
+    this._removeColumnResizeListeners()
+  }
+
+  _handleColumnResizeStart(event, key, columnIndex) {
+    event.preventDefault()
+    event.stopPropagation()
+    const headers = this.renderRoot.querySelectorAll(
+      'thead th:not(.col-select)'
+    )
+    const header = headers[columnIndex]
+    if (!header) return
+    this._columnResize = {
+      key,
+      startX: event.clientX,
+      startWidth: header.getBoundingClientRect().width,
+    }
+    this._boundColumnResizeMove = e => this._handleColumnResizeMove(e)
+    this._boundColumnResizeEnd = () => this._handleColumnResizeEnd()
+    window.addEventListener('pointermove', this._boundColumnResizeMove)
+    window.addEventListener('pointerup', this._boundColumnResizeEnd)
+  }
+
+  _handleColumnResizeMove(event) {
+    if (!this._columnResize) return
+    const maxWidth = Math.max(80, this._containerWidth * (2 / 3))
+    const width = Math.round(
+      Math.min(
+        maxWidth,
+        Math.max(
+          80,
+          this._columnResize.startWidth +
+            event.clientX -
+            this._columnResize.startX
+        )
+      )
+    )
+    this.columnWidths = {...this.columnWidths, [this._columnResize.key]: width}
+  }
+
+  _handleColumnResizeEnd() {
+    if (this._columnResize) {
+      fireEvent(this, 'table:column-width-changed', {
+        key: this._columnResize.key,
+        width: this.columnWidths[this._columnResize.key],
+      })
+    }
+    this._columnResize = undefined
+    this._removeColumnResizeListeners()
+  }
+
+  _removeColumnResizeListeners() {
+    if (this._boundColumnResizeMove) {
+      window.removeEventListener('pointermove', this._boundColumnResizeMove)
+      window.removeEventListener('pointerup', this._boundColumnResizeEnd)
+    }
+    this._boundColumnResizeMove = undefined
+    this._boundColumnResizeEnd = undefined
   }
 
   handleResize() {

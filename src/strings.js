@@ -724,6 +724,7 @@ export const grampsStrings = [
   'Replace first names with call name',
   'Report',
   'Repositories',
+  'Resize column',
   'Repository Note',
   'Repository Reference Note',
   'Repository',
