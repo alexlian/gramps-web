@@ -3,7 +3,13 @@ Base view for lists of Gramps objects, e.g. people, events, ...
 */
 
 import {html, css} from 'lit'
-import {mdiPlus, mdiCog, mdiCheckboxMultipleOutline} from '@mdi/js'
+import {
+  mdiPlus,
+  mdiCog,
+  mdiCheckboxMultipleOutline,
+  mdiDragVertical,
+  mdiClose,
+} from '@mdi/js'
 
 import '@material/web/fab/fab.js'
 import '@material/web/iconbutton/icon-button.js'
@@ -11,7 +17,6 @@ import '@material/web/button/outlined-button.js'
 import '@material/web/button/filled-button.js'
 import '@material/web/dialog/dialog.js'
 import '@material/web/button/text-button.js'
-import '@material/web/checkbox/checkbox.js'
 import '@material/web/select/filled-select.js'
 import '@material/web/select/select-option.js'
 import '../components/GrampsjsIcon.js'
@@ -82,8 +87,41 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
           display: flex;
           align-items: center;
           gap: 10px;
+          flex: 1;
           cursor: pointer;
           font-size: 15px;
+        }
+
+        .column-picker-row .column-label {
+          flex: 1;
+          font-size: 15px;
+        }
+
+        .column-drag-handle {
+          display: flex;
+          align-items: center;
+          flex: none;
+          cursor: grab;
+          color: var(--grampsjs-body-font-color-70);
+        }
+
+        .column-drag-handle:active {
+          cursor: grabbing;
+        }
+
+        .column-picker-row.dragging {
+          opacity: 0.45;
+        }
+
+        .column-picker-section-title {
+          margin: 8px 0;
+          font-size: 16px;
+        }
+
+        .column-picker-selection {
+          border-top: 1px solid var(--grampsjs-body-font-color-20);
+          margin-top: 16px;
+          padding-top: 12px;
         }
       `,
     ]
@@ -103,6 +141,7 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
       altView: {type: Boolean},
       _oldUrl: {type: String},
       _showColumnPicker: {type: Boolean},
+      _draggedColumnKey: {type: String},
       _selectedHandles: {type: Array},
       _selectionMode: {type: Boolean},
       _selectionKey: {type: Number},
@@ -127,6 +166,7 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
     this.altView = false
     this._oldUrl = ''
     this._showColumnPicker = false
+    this._draggedColumnKey = ''
     this._selectedHandles = []
     this._selectionMode = false
     this._selectionKey = 0
@@ -482,6 +522,9 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
 
   _renderColumnPickerDialog() {
     const visibleKeys = this._visibleColumns.map(c => c.key)
+    const hiddenColumns = this._columns.filter(
+      col => !visibleKeys.includes(col.key)
+    )
     return html`
       <md-dialog
         ?open="${this._showColumnPicker}"
@@ -494,23 +537,74 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
       >
         <div slot="headline">${this._('Columns')}</div>
         <div slot="content">
-          ${this._columns.map(
+          <h3 class="column-picker-section-title">
+            ${this._('Shown columns')}
+          </h3>
+          ${this._visibleColumns.map(
             col => html`
-              <div class="column-picker-row">
-                <label for="col-${col.key}">
-                  <md-checkbox
-                    id="col-${col.key}"
-                    ?checked="${visibleKeys.includes(col.key)}"
-                    ?disabled="${visibleKeys.length === 1 &&
-                    visibleKeys.includes(col.key)}"
-                    @change="${e =>
-                      this._toggleColumn(col.key, e.target.checked)}"
-                  ></md-checkbox>
-                  ${this._colLabel(col.name)}
-                </label>
+              <div
+                class="column-picker-row ${this._draggedColumnKey === col.key
+                  ? 'dragging'
+                  : ''}"
+                @dragover="${e => this._handleColumnDragOver(e, col.key)}"
+                @drop="${e => this._handleColumnDrop(e, col.key)}"
+              >
+                <span
+                  class="column-drag-handle"
+                  draggable="true"
+                  tabindex="0"
+                  role="button"
+                  title="${this._('Drag to reorder')}"
+                  aria-label="${this._('Drag to reorder')}"
+                  @dragstart="${e => this._handleColumnDragStart(e, col.key)}"
+                  @dragend="${this._handleColumnDragEnd}"
+                  @keydown="${e =>
+                    this._handleColumnReorderKeydown(e, col.key)}"
+                >
+                  <grampsjs-icon
+                    .path="${mdiDragVertical}"
+                    height="20"
+                  ></grampsjs-icon>
+                </span>
+                <span class="column-label"> ${this._colLabel(col.name)} </span>
+                <md-icon-button
+                  title="${this._('Remove')}"
+                  aria-label="${this._('Remove')}"
+                  ?disabled="${visibleKeys.length === 1}"
+                  @click="${() => this._toggleColumn(col.key, false)}"
+                >
+                  <grampsjs-icon
+                    .path="${mdiClose}"
+                    height="20"
+                  ></grampsjs-icon>
+                </md-icon-button>
               </div>
             `
           )}
+          <div class="column-picker-selection">
+            <h3 class="column-picker-section-title">
+              ${this._('Hidden columns')}
+            </h3>
+            ${hiddenColumns.map(
+              col => html`
+                <div class="column-picker-row">
+                  <span class="column-label">
+                    ${this._colLabel(col.name)}
+                  </span>
+                  <md-icon-button
+                    title="${this._('Add')}"
+                    aria-label="${this._('Add')}"
+                    @click="${() => this._toggleColumn(col.key, true)}"
+                  >
+                    <grampsjs-icon
+                      .path="${mdiPlus}"
+                      height="20"
+                    ></grampsjs-icon>
+                  </md-icon-button>
+                </div>
+              `
+            )}
+          </div>
         </div>
         <div slot="actions">
           <md-text-button @click="${this._resetColumns}">
@@ -540,14 +634,9 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
 
   _toggleColumn(key, visible) {
     const currentVisible = this._visibleColumns.map(c => c.key)
-    let newVisible
-    if (visible) {
-      newVisible = this._columns
-        .filter(col => col.key === key || currentVisible.includes(col.key))
-        .map(col => col.key)
-    } else {
-      newVisible = currentVisible.filter(k => k !== key)
-    }
+    const newVisible = visible
+      ? [...currentVisible, key]
+      : currentVisible.filter(k => k !== key)
     if (newVisible.length === 0) return
     const hiddenCol = this._columns.find(col => col.key === key)
     if (
@@ -560,9 +649,67 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
       )
       this._sort = fallback ? `-${fallback.sortKey}` : '-change'
     }
+    this._saveColumnOrder(newVisible)
+  }
+
+  _moveColumn(key, direction) {
+    const visibleKeys = this._visibleColumns.map(col => col.key)
+    const oldIndex = visibleKeys.indexOf(key)
+    const newIndex = oldIndex + direction
+    if (oldIndex < 0 || newIndex < 0 || newIndex >= visibleKeys.length) return
+    ;[visibleKeys[oldIndex], visibleKeys[newIndex]] = [
+      visibleKeys[newIndex],
+      visibleKeys[oldIndex],
+    ]
+    this._saveColumnOrder(visibleKeys)
+  }
+
+  _handleColumnDragStart(event, key) {
+    this._draggedColumnKey = key
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', key)
+  }
+
+  _handleColumnDragOver(event, targetKey) {
+    const visibleKeys = this._visibleColumns.map(col => col.key)
+    if (
+      this._draggedColumnKey &&
+      visibleKeys.includes(targetKey) &&
+      targetKey !== this._draggedColumnKey
+    ) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+    }
+  }
+
+  _handleColumnDrop(event, targetKey) {
+    event.preventDefault()
+    const draggedKey = this._draggedColumnKey
+    this._draggedColumnKey = ''
+    if (!draggedKey || draggedKey === targetKey) return
+    const visibleKeys = this._visibleColumns.map(col => col.key)
+    const oldIndex = visibleKeys.indexOf(draggedKey)
+    const newIndex = visibleKeys.indexOf(targetKey)
+    if (oldIndex < 0 || newIndex < 0) return
+    visibleKeys.splice(oldIndex, 1)
+    visibleKeys.splice(newIndex, 0, draggedKey)
+    this._saveColumnOrder(visibleKeys)
+  }
+
+  _handleColumnDragEnd() {
+    this._draggedColumnKey = ''
+  }
+
+  _handleColumnReorderKeydown(event, key) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    this._moveColumn(key, event.key === 'ArrowUp' ? -1 : 1)
+  }
+
+  _saveColumnOrder(keys) {
     const existingColumns = this.appState.settings?.columns || {}
     this.appState.updateSettings(
-      {columns: {...existingColumns, [this._objectsName]: newVisible}},
+      {columns: {...existingColumns, [this._objectsName]: keys}},
       true
     )
   }

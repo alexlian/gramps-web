@@ -19,6 +19,58 @@ function _ageAtDeath(birthDate, deathDate) {
   return age >= 0 ? age : null
 }
 
+function _nameType(name) {
+  return name?.type?.string || name?.type || ''
+}
+
+function _surname(name, separator = '') {
+  return (name?.surname_list || [])
+    .map(surname =>
+      [surname?.prefix, surname?.surname, surname?.connector]
+        .filter(Boolean)
+        .join(separator)
+    )
+    .filter(Boolean)
+    .join(separator)
+}
+
+function _formatName(name, familyFirst) {
+  const familyName = _surname(name, familyFirst ? '' : ' ')
+  const givenName = name?.first_name || ''
+  if (familyFirst) return `${familyName}${givenName}`
+  return [givenName, familyName].filter(Boolean).join(' ')
+}
+
+export function alternateNameColumnKey(type) {
+  // Preserve the key used by the original proof-of-concept column so existing
+  // user settings continue to work.
+  if (type === 'Traditional Chinese Name') return 'traditionalChineseName'
+  return `alternateName:${type}`
+}
+
+export function alternateNamesByType(person, type) {
+  const familyFirst = type === 'Traditional Chinese Name'
+  return (person?.alternate_names || [])
+    .filter(name => _nameType(name) === type)
+    .map(name => _formatName(name, familyFirst))
+    .filter(Boolean)
+    .join('; ')
+}
+
+function _alternateNameColumn(type) {
+  return {
+    name: type,
+    key: alternateNameColumnKey(type),
+    alternateNameType: type,
+    group: 'Alternate Names',
+    defaultVisible: false,
+  }
+}
+
+function _uniqueSorted(values) {
+  return [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b))
+}
+
 export class GrampsjsViewPeople extends GrampsjsViewObjectsBase {
   constructor() {
     super()
@@ -37,7 +89,29 @@ export class GrampsjsViewPeople extends GrampsjsViewObjectsBase {
       {name: 'Age at death', key: 'age', defaultVisible: false},
       {name: 'Last changed', key: 'change', sortKey: 'change'},
     ]
+    this._standardColumns = this._columns
+    this._alternateNameTypes = []
     this._objectsName = 'people'
+  }
+
+  firstUpdated() {
+    super.firstUpdated()
+    this._loadAlternateNameColumns()
+  }
+
+  async _loadAlternateNameColumns() {
+    const response = await this.appState.apiGet('/api/types/')
+    if (!('data' in response)) return
+    this._setAlternateNameTypes(response.data?.custom?.name_types || [])
+  }
+
+  _setAlternateNameTypes(types) {
+    this._alternateNameTypes = _uniqueSorted(types)
+    this._columns = [
+      ...this._standardColumns,
+      ...this._alternateNameTypes.map(_alternateNameColumn),
+    ]
+    this._data = this._rawData.map(row => this._formatRow(row))
   }
 
   get _supportsMerge() {
@@ -47,7 +121,7 @@ export class GrampsjsViewPeople extends GrampsjsViewObjectsBase {
   get _fetchUrl() {
     return `/api/people/?locale=${
       this.appState.i18n.lang || 'en'
-    }&profile=self&keys=gramps_id,profile,change,handle`
+    }&profile=self&keys=gramps_id,profile,alternate_names,change,handle`
   }
 
   // eslint-disable-next-line class-methods-use-this
@@ -60,11 +134,10 @@ export class GrampsjsViewPeople extends GrampsjsViewObjectsBase {
     return 'new_person'
   }
 
-  // eslint-disable-next-line class-methods-use-this
   _formatRow(row) {
     const birthDate = row?.profile?.birth?.date
     const deathDate = row?.profile?.death?.date
-    return {
+    const formatted = {
       grampsId: row.gramps_id,
       surname: row?.profile?.name_surname,
       given: row?.profile?.name_given,
@@ -75,6 +148,10 @@ export class GrampsjsViewPeople extends GrampsjsViewObjectsBase {
       age: _ageAtDeath(birthDate, deathDate),
       change: prettyTimeDiffTimestamp(row.change, this.appState.i18n.lang),
     }
+    for (const type of this._alternateNameTypes) {
+      formatted[alternateNameColumnKey(type)] = alternateNamesByType(row, type)
+    }
+    return formatted
   }
 
   renderFilters() {
