@@ -170,6 +170,10 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
     return this._data.map(row => this._visibleColumns.map(col => row[col.key]))
   }
 
+  get _columnWidths() {
+    return this.appState?.settings?.columnWidths?.[this._objectsName] || {}
+  }
+
   renderContent() {
     return html`
       ${this._renderFilter()}
@@ -185,12 +189,14 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
               selectionKey="${this._selectionKey}"
               ?loading="${this.loading}"
               .columns="${this._visibleColumns}"
+              .columnWidths="${this._columnWidths}"
               .data="${this._tableData}"
               sortDescriptor="${this._sort}"
               breakPoint="${this._tableBreakPoint}"
               .appState="${this.appState}"
               @table:row-click="${this._handleTableRowClick}"
               @table:sort-changed="${this._handleTableSortChanged}"
+              @table:column-width-changed="${this._handleColumnWidthChanged}"
               @selection:changed="${this._handleSelectionChanged}"
             ></grampsjs-table>
           `}
@@ -535,7 +541,12 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
   _resetColumns() {
     const existingColumns = {...(this.appState.settings?.columns || {})}
     delete existingColumns[this._objectsName]
-    this.appState.updateSettings({columns: existingColumns}, true)
+    const existingWidths = {...(this.appState.settings?.columnWidths || {})}
+    delete existingWidths[this._objectsName]
+    this.appState.updateSettings(
+      {columns: existingColumns, columnWidths: existingWidths},
+      true
+    )
   }
 
   _toggleColumn(key, visible) {
@@ -563,6 +574,23 @@ export class GrampsjsViewObjectsBase extends GrampsjsStaleDataMixin(
     const existingColumns = this.appState.settings?.columns || {}
     this.appState.updateSettings(
       {columns: {...existingColumns, [this._objectsName]: newVisible}},
+      true
+    )
+  }
+
+  _handleColumnWidthChanged(event) {
+    const existingWidths = this.appState.settings?.columnWidths || {}
+    const listWidths = existingWidths[this._objectsName] || {}
+    this.appState.updateSettings(
+      {
+        columnWidths: {
+          ...existingWidths,
+          [this._objectsName]: {
+            ...listWidths,
+            [event.detail.key]: event.detail.width,
+          },
+        },
+      },
       true
     )
   }
